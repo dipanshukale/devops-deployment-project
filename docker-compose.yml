@@ -1,7 +1,7 @@
+
 services:
   backend:
-    build:
-      context: ./backend
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/northstar-backend:${IMAGE_TAG}
     environment:
       NODE_ENV: production
       PORT: "3000"
@@ -23,8 +23,7 @@ services:
     restart: unless-stopped
 
   frontend:
-    build:
-      context: ./frontend
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/northstar-frontend:${IMAGE_TAG}
     expose:
       - "80"
     healthcheck:
@@ -36,16 +35,14 @@ services:
     restart: unless-stopped
 
   nginx:
-    build:
-      context: .
-      dockerfile: nginx/Dockerfile
+    image: ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/northstar-gateway:${IMAGE_TAG}
     depends_on:
       backend:
         condition: service_healthy
       frontend:
         condition: service_healthy
     ports:
-      - "8080:80"
+      - "80:80"
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
       interval: 10s

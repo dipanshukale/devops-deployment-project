@@ -1,0 +1,162 @@
+
+name: Northstar CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  AWS_ACCOUNT_ID: "898387648653"
+
+jobs:
+  ci:
+    name: CI - Test, Build and Push Images
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Backend tests
+        working-directory: backend
+        run: |
+          npm ci
+          npm test
+
+      - name: Frontend build test
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::898387648653:role/GitHubNorthstarCI
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Set image tag
+        id: version
+        run: |
+          echo "tag=${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/northstar-backend:${{ steps.version.outputs.tag }}
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/northstar-frontend:${{ steps.version.outputs.tag }}
+
+      - name: Build and push gateway
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./nginx/Dockerfile
+          push: true
+          tags: ${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/northstar-gateway:${{ steps.version.outputs.tag }}
+
+      - name: CI summary
+        run: |
+          echo "All tests passed."
+          echo "All three images pushed to ECR."
+          echo "Image tag: ${{ steps.version.outputs.tag }}"
+
+  cd:
+    name: CD - Deploy to EC2
+    needs: ci
+
+    runs-on:
+      - self-hosted
+      - linux
+      - x64
+      - northstar
+
+    steps:
+      - name: Checkout deployment files
+        uses: actions/checkout@v4
+
+      - name: Verify EC2 runner
+        run: |
+          aws sts get-caller-identity
+          docker --version
+          docker compose version
+
+      - name: Login to Amazon ECR
+        run: |
+          aws ecr get-login-password --region "$AWS_REGION" \
+            | docker login \
+              --username AWS \
+              --password-stdin \
+              "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+      - name: Prepare deployment environment
+        env:
+          IMAGE_TAG: ${{ github.sha }}-${{ github.run_attempt }}
+        run: |
+          cat > .env <<EOF
+          AWS_REGION=${AWS_REGION}
+          AWS_ACCOUNT_ID=${AWS_ACCOUNT_ID}
+          IMAGE_TAG=${IMAGE_TAG}
+          EOF
+
+      - name: Pull images
+        run: docker compose pull
+
+      - name: Deploy application
+        run: |
+          docker compose up -d --remove-orphans
+
+      - name: Verify deployment
+        run: |
+          echo "Waiting for application health..."
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost/api/health; then
+              echo "Application is healthy."
+              exit 0
+            fi
+
+            echo "Attempt $i failed. Waiting 5 seconds..."
+            sleep 5
+          done
+
+          echo "Deployment health check failed."
+          docker compose ps
+          docker compose logs --tail=100
+          exit 1
+
+      - name: Deployment summary
+        if: success()
+        run: |
+          echo "Deployment successful."
+          echo "Commit: $GITHUB_SHA"
+          echo "Runner: EC2 self-hosted"
+          docker compose ps
