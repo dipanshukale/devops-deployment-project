@@ -105,7 +105,6 @@ jobs:
 
     runs-on:
       - self-hosted
-      - northstar
 
     steps:
       - name: Checkout deployment files
