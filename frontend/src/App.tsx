@@ -22,7 +22,15 @@ function money(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value);
 }
 
+function getGreeting(date: Date) {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) return "Good morning";
+  if (hour >= 12 && hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
 function App() {
+  const [now, setNow] = useState(() => new Date());
   const [page, setPage] = useState<Page>("Overview");
   const [overview, setOverview] = useState<MarketOverview | null>(null);
   const [watchlist, setWatchlist] = useState<string[]>([]);
@@ -40,6 +48,16 @@ function App() {
   const [monthlyAmount, setMonthlyAmount] = useState(300);
   const [years, setYears] = useState(10);
   const [returnRate, setReturnRate] = useState(6);
+
+  useEffect(() => {
+    const updateTime = () => setNow(new Date());
+    const intervalId = window.setInterval(updateTime, 60_000);
+    window.addEventListener("focus", updateTime);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", updateTime);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -121,7 +139,8 @@ function App() {
     window.setTimeout(() => setNotice(""), 4500);
   }
 
-  const today = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(new Date());
+  const today = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(now);
+  const currentTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(now);
 
   return (
     <div className="app-shell">
@@ -147,8 +166,8 @@ function App() {
             <button onClick={() => setShowGoal(true)}>Build my compass <ArrowRight size={14} /></button>
           </div>
           <div className="profile-row">
-            <div className="profile-avatar">A</div>
-            <div><strong>Alex Morgan</strong><span>Curious investor</span></div>
+            <div className="profile-avatar">D</div>
+            <div><strong>Dipanshu Kale</strong><span>Curious investor</span></div>
             <ChevronDown size={16} className="profile-chevron" />
           </div>
         </div>
@@ -159,7 +178,7 @@ function App() {
           <div className="mobile-brand"><span className="brand-mark"><Compass size={19} /></span><strong>northstar</strong></div>
           <div className="breadcrumb"><span>My space</span><span className="breadcrumb-slash">/</span><strong>{page}</strong></div>
           <div className="topbar-right">
-            <span className="date-label">{today}</span>
+            <span className="date-label">{today} · {currentTime}</span>
             <button className="help-button" onClick={() => setPage("Learn")} aria-label="Open learning center"><CircleHelp size={18} /></button>
           </div>
         </header>
@@ -171,7 +190,7 @@ function App() {
           {loading && <div className="loading-state"><div className="loader" />Setting up your market space…</div>}
           {!loading && overview && <>
             <div className="page-heading">
-              <div><p className="eyebrow">{page === "Overview" ? today.toUpperCase() : "YOUR PERSONAL SPACE"}</p><h1>{page === "Overview" ? "Good morning, Alex" : page}</h1>
+              <div><p className="eyebrow">{page === "Overview" ? today.toUpperCase() : "YOUR PERSONAL SPACE"}</p><h1>{page === "Overview" ? `${getGreeting(now)}, Dipanshu Kale` : page}</h1>
                 <p className="heading-subtitle">{page === "Overview" ? "A clearer view of the market starts here." : pageCopy(page)}</p></div>
               {(page === "Overview" || page === "Watchlist") && <label className="search-box"><Search size={17} /><input aria-label="Search markets" placeholder="Search companies, ETFs…" value={query} onChange={(event) => setQuery(event.target.value)} /><kbd>⌘ K</kbd></label>}
             </div>
