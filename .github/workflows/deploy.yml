@@ -89,6 +89,17 @@ jobs:
           echo "All three images pushed to ECR."
           echo "Image tag: ${{ steps.version.outputs.tag }}"
 
+      - name: Inspect GitHub OIDC claims
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com');
+            const payload = JSON.parse(
+              Buffer.from(token.split('.')[1], 'base64url').toString()
+            );
+            core.info(`OIDC audience: ${payload.aud}`);
+            core.info(`OIDC subject: ${payload.sub}`);     
+
   cd:
     name: CD - Deploy to EC2
     needs: ci
